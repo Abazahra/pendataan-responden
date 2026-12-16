@@ -431,7 +431,7 @@
         });
 
         // Mengganti tampilan antara Mode Responden dan Mode Petugas / Rekap
-        async function toggleViewMode(){if(busy)return;busy=true;try{if(currentViewMode==='admin'){await db.auth.signOut();adminActive=false;dataList=[];resetForm();currentViewMode='respondent';renderTable();applyViewMode();}else{if(!db)throw Error('Database tidak tersedia');if(!adminActive&&!await loginAdmin())return;await refreshData();resetForm();currentViewMode='admin';applyViewMode();}}catch(e){failure(e);}finally{busy=false;}}
+        async function toggleViewMode(){if(busy)return;busy=true;try{if(currentViewMode==='admin'){const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;adminActive=false;dataList=[];resetForm();currentViewMode='respondent';renderTable();applyViewMode();}else{if(!db)throw Error('Database tidak tersedia');if(!adminActive&&!await loginAdmin())return;await refreshData();resetForm();document.getElementById('thankYouCard').classList.add('hidden');document.getElementById('formCard').classList.remove('hidden');currentViewMode='admin';applyViewMode();}}catch(e){failure(e);}finally{busy=false;}}
         function applyViewMode() {
             const respondentView = document.getElementById('respondentView');
             const adminView = document.getElementById('adminView');
@@ -777,7 +777,7 @@
 
         // Export ke File CSV (Bisa dibuka di Microsoft Excel)
         async function exportToCSV() {
-            if(!adminActive||busy)return;try{await refreshData();}catch(e){failure(e);return;}
+            if(!adminActive||busy)return;busy=true;try{await refreshData();}catch(e){failure(e);return;}finally{busy=false;}
             if (!dataList.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
             if (!window.ExcelJS) { showToast('Pustaka Excel belum tersedia. Periksa koneksi internet.', 'error'); return; }
             try {
