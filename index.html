@@ -391,7 +391,7 @@
 
     <script>
         // Kunci penyimpanan LocalStorage
-        const db = window.supabase?.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:false}});
+        const db = window.supabase?.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:true,storageKey:'pendataan-admin-session',autoRefreshToken:true}});
         let ownEditing=false;
         let ownToken='';try{ownToken=localStorage.getItem('responden_edit_token')||'';}catch(e){}
         const ownColumns='id,nama,kabupaten,kecamatan,desa,alamat_lengkap,profesi,jenis_usaha,keterangan_spesifik_usaha,lama_usaha_angka,lama_usaha_satuan';
@@ -428,7 +428,7 @@
         let currentViewMode = 'respondent';
 
         // Inisialisasi saat halaman dimuat
-        document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('DOMContentLoaded', async () => {
             if(ownToken)document.querySelectorAll('.own-edit').forEach(b=>b.hidden=false);
             document.getElementById("btnHapusSemua").style.display="none";
             renderTable();
@@ -436,6 +436,9 @@
             document.getElementById('jenisUsaha').addEventListener('change', syncUsahaSpesifik);
             syncUsahaSpesifik();
             applyViewMode();
+            if(!db)return;
+            busy=true;
+            try{const {data:{session},error}=await db.auth.getSession();if(error)throw error;if(session){const {data:{user},error:authError}=await db.auth.getUser();if(authError||user?.app_metadata?.responden_admin!==true){await db.auth.signOut({scope:'local'});return;}adminActive=true;currentViewMode='admin';applyViewMode();await refreshData();}}catch(e){failure(e);}finally{busy=false;}
         });
 
         // Mengganti tampilan antara Mode Responden dan Mode Petugas / Rekap
