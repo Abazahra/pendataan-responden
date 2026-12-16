@@ -43,7 +43,7 @@
                     Masuk: <strong id="countData" class="text-white">0</strong>
                 </span>
                 <!-- Tombol peralihan Mode Responden dan Mode Petugas / Rekap -->
-                <button type="button" id="btnModeSwitch" onclick="toggleViewMode()"
+                <button type="button" hidden class="own-edit text-xs border rounded-lg px-3 py-2" onclick="editOwn()">Edit Jawaban Saya</button> <button type="button" id="btnModeSwitch" onclick="toggleViewMode()"
                     class="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition cursor-pointer">
                     <i id="modeIcon" class="fa-solid fa-table-list"></i>
                     <span id="modeLabel">Login Admin</span>
@@ -392,6 +392,13 @@
     <script>
         // Kunci penyimpanan LocalStorage
         const db = window.supabase?.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:false}});
+        let ownEditing=false;
+        let ownToken=sessionStorage.getItem('responden_edit_token')||localStorage.getItem('responden_edit_token')||'';
+        const ownColumns='id,nama,kabupaten,kecamatan,desa,alamat_lengkap,profesi,jenis_usaha,keterangan_spesifik_usaha,lama_usaha_angka,lama_usaha_satuan';
+        function ownClient(token){return window.supabase.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:false,autoRefreshToken:false,storageKey:'responden-own-'+crypto.randomUUID()},global:{headers:{'x-edit-token':token}}});}
+        async function tokenHash(token){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');}
+        function rememberToken(token){ownToken=token;try{localStorage.setItem('responden_edit_token',token);}catch(e){}document.querySelectorAll('.own-edit').forEach(b=>b.hidden=false);}
+        async function editOwn(){if(busy||adminActive||!ownToken)return;busy=true;try{const {data,error}=await ownClient(ownToken).from('responden').select(ownColumns).single();if(error)throw error;dataList=[fromRow(data)];ownEditing=true;editData(0);}catch(e){failure(e);}finally{busy=false;}}
         let adminActive=false;
         let busy=false;
         function payload(r){return {nama:r.nama,kabupaten:r.kabupaten,kecamatan:r.kecamatan,desa:r.desa,alamat_lengkap:r.alamatLengkap,profesi:r.profesi,jenis_usaha:r.jenisUsaha,keterangan_spesifik_usaha:r.usahaSpesifik||null,lama_usaha_angka:Number(r.lamaUsahaAngka),lama_usaha_satuan:r.lamaUsahaSatuan};}
@@ -422,6 +429,7 @@
 
         // Inisialisasi saat halaman dimuat
         document.addEventListener('DOMContentLoaded', () => {
+            if(ownToken)document.querySelectorAll('.own-edit').forEach(b=>b.hidden=false);
             document.getElementById("btnHapusSemua").style.display="none";
             renderTable();
             setupLamaUsahaListener();
@@ -579,8 +587,9 @@
             busy=true;document.getElementById('btnSubmit').disabled=true;
             try{
                 if(!db)throw Error('Database tidak tersedia');
-                if(editIndex>=0){if(!adminActive)throw Error('Login diperlukan');const {error,data}=await db.from('responden').update(payload(record)).eq('id',record.id).select('id').single();if(error)throw error;resetForm();currentViewMode='admin';applyViewMode();await refreshData();showToast('Data berhasil diperbarui!');}
-                else{const {error}=await db.from('responden').insert(payload(record));if(error)throw error;resetForm();document.getElementById('thankYouMsg').textContent='Terima kasih, '+nama+'. Jawaban berhasil dikirim ke database.';document.getElementById('formCard').classList.add('hidden');document.getElementById('thankYouCard').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
+                if(editIndex>=0&&ownEditing){const {error}=await ownClient(ownToken).from('responden').update(payload(record)).eq('id',record.id).select('id').single();if(error)throw error;resetForm();dataList=[];document.getElementById('thankYouMsg').textContent='Perubahan jawaban berhasil disimpan.';document.getElementById('formCard').classList.add('hidden');document.getElementById('thankYouCard').classList.remove('hidden');}
+                else if(editIndex>=0){if(!adminActive)throw Error('Login diperlukan');const {error,data}=await db.from('responden').update(payload(record)).eq('id',record.id).select('id').single();if(error)throw error;resetForm();currentViewMode='admin';applyViewMode();await refreshData();showToast('Data berhasil diperbarui!');}
+                else{const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');const {error}=await ownClient(token).from('responden').insert({...payload(record),edit_token_hash:await tokenHash(token)});if(error)throw error;rememberToken(token);resetForm();document.getElementById('thankYouMsg').textContent='Terima kasih, '+nama+'. Jawaban berhasil dikirim ke database.';document.getElementById('formCard').classList.add('hidden');document.getElementById('thankYouCard').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
             }catch(e){failure(e);}finally{busy=false;document.getElementById('btnSubmit').disabled=false;}
         });
                 // Format tampilan Lama Usaha
@@ -727,6 +736,7 @@
 
         // Reset Form kembali ke Mode Input Baru
         function resetForm() {
+            ownEditing=false;
             document.getElementById('dataForm').reset();
             syncUsahaSpesifik();
             document.getElementById('editIndex').value = '-1';
@@ -848,5 +858,5 @@
 <label class="block text-sm">Email<input name="email" type="email" autocomplete="username" required class="block w-full border rounded-lg p-3 mt-1"></label>
 <label class="block text-sm">Password<input name="password" type="password" autocomplete="current-password" required class="block w-full border rounded-lg p-3 mt-1"></label>
 <div class="flex gap-2"><button type="button" id="adminLoginCancel" class="flex-1 border rounded-lg p-3">Batal</button><button type="submit" class="flex-1 bg-blue-600 text-white rounded-lg p-3">Masuk</button></div>
-</form></dialog></body>
+</form></dialog><script>document.addEventListener("DOMContentLoaded",()=>{const c=document.getElementById("thankYouCard");const b=document.createElement("button");b.type="button";b.className="own-edit block mx-auto my-3 border border-blue-600 text-blue-600 rounded-lg px-4 py-2";b.textContent="Edit Jawaban Saya";b.hidden=!ownToken;b.onclick=editOwn;c.appendChild(b);});</script></body>
 </html>
