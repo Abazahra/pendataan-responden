@@ -6,6 +6,7 @@
     <title>Sistem Pendataan Profil & Usaha</title>
     <!-- Memuat Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Memuat Google Fonts: Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Memuat Font Awesome untuk Ikon -->
@@ -45,7 +46,7 @@
                 <button type="button" id="btnModeSwitch" onclick="toggleViewMode()"
                     class="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition cursor-pointer">
                     <i id="modeIcon" class="fa-solid fa-table-list"></i>
-                    <span id="modeLabel">Lihat Rekap Lokal</span>
+                    <span id="modeLabel">Login Admin</span>
                 </button>
             </div>
         </div>
@@ -279,7 +280,7 @@
                 </div>
                 <h3 class="text-xl font-bold text-slate-800">Terima Kasih atas Partisipasi Anda!</h3>
                 <p id="thankYouMsg" class="text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
-                    Jawaban tersimpan pada perangkat ini saja.
+                    Jawaban tersimpan di database setelah pengiriman berhasil.
                 </p>
                 <div class="mt-6 flex justify-center">
                     <button type="button" onclick="startNewRespondent()"
@@ -298,7 +299,7 @@
                 <div class="p-5 sm:p-6 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/50">
                     <div>
                         <div class="flex items-center gap-2">
-                            <span class="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Rekap Lokal (belum aman untuk data publik)</span>
+                            <span class="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Rekap Terpusat</span>
                             <h2 class="font-semibold text-slate-800 text-base">Rekap Data Responden</h2>
                         </div>
                         <p class="text-xs text-slate-500 mt-1">Kelola, cari, edit, atau unduh jawaban responden dalam format Excel (.xlsx)</p>
@@ -384,13 +385,20 @@
     <!-- Footer -->
     <footer class="bg-white border-t border-slate-200/80 py-4 mt-12">
         <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-400">
-            Versi awal: data hanya tersimpan di browser perangkat ini, belum tersinkron antarperangkat. Jangan gunakan untuk pendataan massal sebelum database dan akses petugas dikonfigurasi.
+            Data dikirim ke database terpusat. Rekap hanya tersedia untuk Admin.
         </div>
     </footer>
 
     <script>
         // Kunci penyimpanan LocalStorage
-        const STORAGE_KEY = 'pendataan_warga_usaha_v1';
+        const db = window.supabase?.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:false}});
+        let adminActive=false;
+        let busy=false;
+        function payload(r){return {nama:r.nama,kabupaten:r.kabupaten,kecamatan:r.kecamatan,desa:r.desa,alamat_lengkap:r.alamatLengkap,profesi:r.profesi,jenis_usaha:r.jenisUsaha,keterangan_spesifik_usaha:r.usahaSpesifik||null,lama_usaha_angka:Number(r.lamaUsahaAngka),lama_usaha_satuan:r.lamaUsahaSatuan};}
+        function fromRow(r){return {...r,alamatLengkap:r.alamat_lengkap,jenisUsaha:r.jenis_usaha,usahaSpesifik:r.keterangan_spesifik_usaha,lamaUsahaAngka:r.lama_usaha_angka,lamaUsahaSatuan:r.lama_usaha_satuan};}
+        async function refreshData(){if(!adminActive)throw Error('Login Admin diperlukan');let rows=[];for(let offset=0;;offset+=500){const {data,error}=await db.from('responden').select('*').order('created_at',{ascending:false}).order('id').range(offset,offset+499);if(error)throw error;rows.push(...data.map(fromRow));if(data.length<500)break;}dataList=rows;renderTable();}
+        function failure(e){console.error(e);showToast('Operasi gagal. Periksa koneksi atau hak akses, lalu coba lagi.','error');}
+        async function loginAdmin(){const email=prompt('Email Admin');if(!email)return false;const password=prompt('Password Admin (gunakan perangkat pribadi)');if(!password)return false;const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;if(data.user?.app_metadata?.responden_admin!==true){await db.auth.signOut();throw Error('Bukan Admin');}adminActive=true;return true;}
 
         // State data utama
         let dataList = [];
@@ -399,7 +407,7 @@
 
         // Inisialisasi saat halaman dimuat
         document.addEventListener('DOMContentLoaded', () => {
-            loadDataFromStorage();
+            document.getElementById("btnHapusSemua").style.display="none";
             renderTable();
             setupLamaUsahaListener();
             document.getElementById('jenisUsaha').addEventListener('change', syncUsahaSpesifik);
@@ -408,11 +416,7 @@
         });
 
         // Mengganti tampilan antara Mode Responden dan Mode Petugas / Rekap
-        function toggleViewMode() {
-            currentViewMode = currentViewMode === 'respondent' ? 'admin' : 'respondent';
-            applyViewMode();
-        }
-
+        async function toggleViewMode(){if(busy)return;busy=true;try{if(currentViewMode==='admin'){await db.auth.signOut();adminActive=false;dataList=[];resetForm();currentViewMode='respondent';renderTable();applyViewMode();}else{if(!db)throw Error('Database tidak tersedia');if(!adminActive&&!await loginAdmin())return;await refreshData();resetForm();currentViewMode='admin';applyViewMode();}}catch(e){failure(e);}finally{busy=false;}}
         function applyViewMode() {
             const respondentView = document.getElementById('respondentView');
             const adminView = document.getElementById('adminView');
@@ -423,12 +427,12 @@
                 respondentView.classList.remove('hidden');
                 adminView.classList.add('hidden');
                 modeIcon.className = 'fa-solid fa-table-list';
-                modeLabel.textContent = 'Lihat Rekap Lokal';
+                modeLabel.textContent = 'Login Admin';
             } else {
                 respondentView.classList.add('hidden');
                 adminView.classList.remove('hidden');
                 modeIcon.className = 'fa-solid fa-file-pen';
-                modeLabel.textContent = 'Kembali ke Form Responden';
+                modeLabel.textContent = 'Keluar Admin';
                 renderTable();
             }
         }
@@ -501,32 +505,7 @@
         }
 
         // Memuat data dari LocalStorage
-        function loadDataFromStorage() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    dataList = JSON.parse(raw);
-                } else {
-                    // Mulai dengan data kosong. Jangan gunakan identitas responden contoh.
-                    dataList = [];
-                    saveDataToStorage();
-                }
-            } catch (e) {
-                console.error("Gagal memuat data:", e);
-                dataList = [];
-            }
-        }
-
-        // Menyimpan data ke LocalStorage
-        function saveDataToStorage() {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(dataList));
-                updateCounter();
-            } catch (e) {
-                showToast("Gagal menyimpan data ke penyimpanan browser.", "error");
-            }
-        }
-
+        
         // Memperbarui badge jumlah data
         function updateCounter() {
             document.getElementById('countData').textContent = dataList.length;
@@ -539,7 +518,7 @@
         }
 
         // Handler Submit Form (Tambah & Update)
-        document.getElementById('dataForm').addEventListener('submit', function(e) {
+        document.getElementById('dataForm').addEventListener('submit', async function(e) {
             e.preventDefault();
 
             const editIndex = parseInt(document.getElementById('editIndex').value, 10);
@@ -581,27 +560,15 @@
                 lamaUsahaSatuan
             };
 
-            if (editIndex >= 0) {
-                dataList[editIndex] = record;
-                showToast(`Data responden "${nama}" berhasil diperbarui!`, "success");
-                saveDataToStorage();
-                resetForm();
-                renderTable();
-                currentViewMode = 'admin';
-                applyViewMode();
-            } else {
-                dataList.unshift(record);
-                saveDataToStorage();
-                renderTable();
-                // Tampilkan layar terima kasih khusus responden agar siap untuk responden berikutnya
-                document.getElementById('thankYouMsg').textContent = `Terima kasih, ${nama}. Jawaban tersimpan pada perangkat ini saja, belum terkirim ke server.`;
-                document.getElementById('formCard').classList.add('hidden');
-                document.getElementById('thankYouCard').classList.remove('hidden');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-            }
+            if(busy)return;
+            busy=true;document.getElementById('btnSubmit').disabled=true;
+            try{
+                if(!db)throw Error('Database tidak tersedia');
+                if(editIndex>=0){if(!adminActive)throw Error('Login diperlukan');const {error,data}=await db.from('responden').update(payload(record)).eq('id',record.id).select('id').single();if(error)throw error;resetForm();currentViewMode='admin';applyViewMode();await refreshData();showToast('Data berhasil diperbarui!');}
+                else{const {error}=await db.from('responden').insert(payload(record));if(error)throw error;resetForm();document.getElementById('thankYouMsg').textContent='Terima kasih, '+nama+'. Jawaban berhasil dikirim ke database.';document.getElementById('formCard').classList.add('hidden');document.getElementById('thankYouCard').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
+            }catch(e){failure(e);}finally{busy=false;document.getElementById('btnSubmit').disabled=false;}
         });
-
-        // Format tampilan Lama Usaha
+                // Format tampilan Lama Usaha
         function formatLamaUsaha(item) {
             if (item.lamaUsahaSatuan === 'Belum Ada Usaha' || item.jenisUsaha === 'Tidak Memiliki Usaha') {
                 return 'Belum ada usaha';
@@ -702,7 +669,7 @@
 
             // Set dropdown Profesi
             const profesiSelect = document.getElementById('profesi');
-            profesiSelect.value = item.profesiRaw || item.profesi;
+            profesiSelect.value = Array.from(profesiSelect.options).some(o=>o.value===item.profesi)?item.profesi:'Lainnya';
             toggleCustomInput('profesi', 'profesiLainnyaWrap', 'profesiLainnya');
             if (profesiSelect.value === 'Lainnya') {
                 document.getElementById('profesiLainnya').value = item.profesiCustom || item.profesi;
@@ -710,7 +677,7 @@
 
             // Set dropdown Jenis Usaha
             const usahaSelect = document.getElementById('jenisUsaha');
-            usahaSelect.value = item.jenisUsahaRaw || item.jenisUsaha;
+            usahaSelect.value = Array.from(usahaSelect.options).some(o=>o.value===item.jenisUsaha)?item.jenisUsaha:'Lainnya';
             toggleCustomInput('jenisUsaha', 'usahaLainnyaWrap', 'usahaLainnya');
             if (usahaSelect.value === 'Lainnya') {
                 document.getElementById('usahaLainnya').value = item.usahaCustom || item.jenisUsaha;
@@ -775,40 +742,12 @@
             document.getElementById('modalDesc').textContent = `Apakah Anda yakin ingin menghapus data atas nama "${item.nama}"?`;
             
             const confirmBtn = document.getElementById('modalConfirmBtn');
-            confirmBtn.onclick = () => {
-                dataList.splice(index, 1);
-                saveDataToStorage();
-                renderTable();
-                if (parseInt(document.getElementById('editIndex').value, 10) === index) {
-                    resetForm();
-                }
-                closeModal();
-                showToast('Data berhasil dihapus.', 'info');
-            };
-
-            openModal();
+            confirmBtn.onclick=async()=>{if(busy||!adminActive)return;busy=true;try{const {error}=await db.from('responden').delete().eq('id',item.id).select('id').single();if(error)throw error;closeModal();await refreshData();showToast('Data berhasil dihapus.','info');}catch(e){failure(e);}finally{busy=false;}};
+                    openModal();
         }
 
         // Konfirmasi Hapus Semua Data
-        function openDeleteAllModal() {
-            if (dataList.length === 0) return;
-
-            document.getElementById('modalTitle').textContent = 'Hapus Semua Data';
-            document.getElementById('modalDesc').textContent = `Seluruh (${dataList.length}) data yang tersimpan akan dihapus secara permanen. Lanjutkan?`;
-
-            const confirmBtn = document.getElementById('modalConfirmBtn');
-            confirmBtn.onclick = () => {
-                dataList = [];
-                saveDataToStorage();
-                renderTable();
-                resetForm();
-                closeModal();
-                showToast('Semua data telah dibersihkan.', 'info');
-            };
-
-            openModal();
-        }
-
+        function openDeleteAllModal(){showToast('Hapus massal dinonaktifkan untuk keamanan.','info');}
         function openModal() {
             const modal = document.getElementById('confirmModal');
             modal.classList.remove('hidden');
@@ -823,6 +762,7 @@
 
         // Export ke File CSV (Bisa dibuka di Microsoft Excel)
         async function exportToCSV() {
+            if(!adminActive||busy)return;try{await refreshData();}catch(e){failure(e);return;}
             if (!dataList.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
             if (!window.ExcelJS) { showToast('Pustaka Excel belum tersedia. Periksa koneksi internet.', 'error'); return; }
             try {
