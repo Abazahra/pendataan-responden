@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Pendataan Profil & Usaha</title>
+    <!-- Memuat Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Memuat Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Memuat Font Awesome untuk Ikon -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-gradient-to-r from-blue-700 to-indigo-800 text-white shadow-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row justify-between items-center gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-white/20 p-2.5 rounded-xl backdrop-blur-sm">
+                    <i class="fa-solid fa-clipboard-user text-xl text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight">Formulir Pendataan Responden</h1>
+                    <p class="text-xs text-blue-100">Survei Profil Domisili, Profesi, dan Kondisi Usaha</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2.5">
+                <span id="totalBadge" class="bg-blue-900/60 border border-blue-400/30 text-blue-100 text-xs font-medium px-3 py-1.5 rounded-full">
+                    Masuk: <strong id="countData" class="text-white">0</strong>
+                </span>
+                <!-- Tombol peralihan Mode Responden dan Mode Petugas / Rekap -->
+                <button type="button" id="btnModeSwitch" onclick="toggleViewMode()"
+                    class="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition cursor-pointer">
+                    <i id="modeIcon" class="fa-solid fa-table-list"></i>
+                    <span id="modeLabel">Login Admin</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- Area Notifikasi (Pengganti alert) -->
+        <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+        <!-- TAMPILAN 1: MODE RESPONDEN (Fokus Mengisi Formulir) -->
+        <div id="respondentView" class="max-w-3xl mx-auto">
+            <!-- Kartu Sambutan Responden -->
+            <div class="bg-gradient-to-br from-blue-50 to-indigo-50/70 border border-blue-200/80 rounded-2xl p-5 sm:p-6 mb-6 shadow-xs">
+                <div class="flex items-start gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                        <i class="fa-solid fa-handshake-simple text-base"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">Selamat Datang, Responden</h2>
+                        <p class="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                            Mohon lengkapi informasi di bawah ini dengan sebenar-benarnya. Kolom bertanda <span class="text-rose-500 font-semibold">*</span> wajib diisi. Data Anda digunakan untuk keperluan pendataan dan pemetaan usaha.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kartu Formulir Responden -->
+            <section id="formCard" class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                <div class="bg-slate-50/80 px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center font-semibold text-sm">
+                            <i class="fa-solid fa-file-pen"></i>
+                        </span>
+                        <h3 id="formTitle" class="font-semibold text-slate-800 text-base">Lembar Isian Responden</h3>
+                    </div>
+                    <button type="button" id="btnBatalEdit" onclick="resetForm()" class="hidden text-xs text-rose-600 hover:text-rose-700 font-medium bg-rose-50 px-2.5 py-1 rounded-lg transition cursor-pointer">
+                        <i class="fa-solid fa-xmark mr-1"></i>Batal Edit
+                    </button>
+                </div>
+
+                <form id="dataForm" class="p-6 sm:p-7 space-y-6">
+                    <input type="hidden" id="editIndex" value="-1">
+
+                    <!-- Bagian 1: Identitas Responden -->
+                    <div class="space-y-4">
+                        <div class="text-xs font-bold uppercase tracking-wider text-blue-700 border-b border-slate-100 pb-2">
+                            1. Identitas Responden
+                        </div>
+
+                        <div>
+                            <label for="nama" class="block text-sm font-medium text-slate-700 mb-1.5">
+                                Nama Lengkap <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+                                    <i class="fa-regular fa-user"></i>
+                                </span>
+                                <input type="text" id="nama" required placeholder="Ketik nama lengkap Anda..."
+                                    class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bagian 2: Alamat Domisili -->
+                    <div class="bg-slate-50/70 p-4 sm:p-5 rounded-xl border border-slate-200/70 space-y-4">
+                        <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700">
+                            <i class="fa-solid fa-location-dot"></i>
+                            <span>2. Alamat Domisili</span>
+                        </div>
+                        
+                        <div>
+                            <label for="kabupaten" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                                Kabupaten / Kota <span class="text-rose-500">*</span>
+                            </label>
+                            <input type="text" id="kabupaten" required placeholder="Contoh: Kab. Garut / Kota Bandung"
+                                class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label for="kecamatan" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                                    Kecamatan <span class="text-rose-500">*</span>
+                                </label>
+                                <input type="text" id="kecamatan" required placeholder="Contoh: Tarogong Kidul"
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            </div>
+                            <div>
+                                <label for="desa" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+                                    Desa / Kelurahan <span class="text-rose-500">*</span>
+                                </label>
+                                <input type="text" id="desa" required placeholder="Contoh: Sukagalih"
+                                    class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            </div>
+                        </div>
+                        <div>
+                            <label for="alamatLengkap" class="block text-sm font-medium text-slate-700 mb-1">Alamat Lengkap (Jl. / Kp. / RT/RW) <span class="text-rose-500">*</span></label>
+                            <input type="text" id="alamatLengkap" required maxlength="300" placeholder="Contoh: Kp. Sukamaju, RT 002/RW 005" class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            <p class="text-xs text-slate-500 mt-1">Isi nama jalan atau kampung beserta RT/RW.</p>
+                        </div>
+                    </div>
+
+                    <!-- Bagian 3: Profesi & Usaha -->
+                    <div class="space-y-4">
+                        <div class="text-xs font-bold uppercase tracking-wider text-blue-700 border-b border-slate-100 pb-2">
+                            3. Profesi & Informasi Usaha
+                        </div>
+
+                        <!-- Dropdown Profesi -->
+                        <div>
+                            <label for="profesi" class="block text-sm font-medium text-slate-700 mb-1.5">
+                                Profesi / Pekerjaan Utama <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                                    <i class="fa-solid fa-briefcase"></i>
+                                </span>
+                                <select id="profesi" required onchange="toggleCustomInput('profesi', 'profesiLainnyaWrap', 'profesiLainnya')"
+                                    class="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition appearance-none cursor-pointer">
+                                    <option value="" disabled selected>-- Pilih Profesi Anda --</option>
+                                    <option value="Wiraswasta / Pengusaha">Wiraswasta / Pengusaha</option>
+                                    <option value="Petani / Pekebun">Petani / Pekebun</option>
+                                    <option value="Pedagang">Pedagang</option>
+                                    <option value="Karyawan Swasta">Karyawan Swasta</option>
+                                    <option value="PNS / ASN / TNI / Polri">PNS / ASN / TNI / Polri</option>
+                                    <option value="Guru / Dosen / Tenaga Pendidik">Guru / Dosen / Tenaga Pendidik</option>
+                                    <option value="Tenaga Kesehatan">Tenaga Kesehatan</option>
+                                    <option value="Buruh / Pekerja Harian">Buruh / Pekerja Harian</option>
+                                    <option value="Ibu Rumah Tangga">Ibu Rumah Tangga</option>
+                                    <option value="Pelajar / Mahasiswa">Pelajar / Mahasiswa</option>
+                                    <option value="Lainnya">Lainnya (Ketik manual...)</option>
+                                </select>
+                                <span class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 pointer-events-none">
+                                    <i class="fa-solid fa-chevron-down text-xs"></i>
+                                </span>
+                            </div>
+                            <div id="profesiLainnyaWrap" class="hidden mt-2">
+                                <input type="text" id="profesiLainnya" placeholder="Tuliskan profesi Anda..."
+                                    class="w-full px-3.5 py-2 bg-blue-50/50 border border-blue-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            </div>
+                        </div>
+
+                        <!-- Dropdown Jenis Usaha -->
+                        <div>
+                            <label for="jenisUsaha" class="block text-sm font-medium text-slate-700 mb-1.5">
+                                Jenis Usaha <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
+                                    <i class="fa-solid fa-store"></i>
+                                </span>
+                                <select id="jenisUsaha" required onchange="toggleCustomInput('jenisUsaha', 'usahaLainnyaWrap', 'usahaLainnya')"
+                                    class="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition appearance-none cursor-pointer">
+                                    <option value="" disabled selected>-- Pilih Jenis Usaha --</option>
+                                    <option value="Tidak Memiliki Usaha">Tidak Memiliki Usaha</option>
+                                    <option value="Kuliner / Makanan & Minuman">Kuliner / Makanan & Minuman</option>
+                                    <option value="Perdagangan Sembako / Kelontong">Perdagangan Sembako / Kelontong</option>
+                                    <option value="Fashion / Pakaian & Tekstil">Fashion / Pakaian & Tekstil</option>
+                                    <option value="Pertanian / Peternakan / Perikanan">Pertanian / Peternakan / Perikanan</option>
+                                    <option value="Jasa (Bengkel, Salon, Jahit, dll)">Jasa (Bengkel, Salon, Jahit, dll)</option>
+                                    <option value="Kerajinan Tangan / Kriya">Kerajinan Tangan / Kriya</option>
+                                    <option value="Teknologi / Digital / Online Shop">Teknologi / Digital / Online Shop</option>
+                                    <option value="Konstruksi / Bahan Bangunan">Konstruksi / Bahan Bangunan</option>
+                                    <option value="Transportasi / Logistik">Transportasi / Logistik</option>
+                                    <option value="Lainnya">Lainnya (Ketik manual...)</option>
+                                </select>
+                                <span class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 pointer-events-none">
+                                    <i class="fa-solid fa-chevron-down text-xs"></i>
+                                </span>
+                            </div>
+                            <div id="usahaLainnyaWrap" class="hidden mt-2">
+                                <input type="text" id="usahaLainnya" placeholder="Tuliskan jenis usaha Anda..."
+                                    class="w-full px-3.5 py-2 bg-blue-50/50 border border-blue-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            </div>
+                        </div>
+
+                        <div id="usahaSpesifikWrap" class="hidden">
+<label for="usahaSpesifik" class="block text-sm font-medium text-slate-700 mb-1.5">Keterangan Spesifik Usaha <span class="text-rose-500">*</span></label>
+<input id="usahaSpesifik" type="text" maxlength="250" placeholder="Contoh: Warung nasi, budidaya lele, jasa jahit" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm">
+<p class="text-xs text-slate-500 mt-1">Tuliskan produk atau jasa yang dijalankan secara spesifik.</p></div>
+<!-- Lama Usaha -->
+                        <div>
+                            <label for="lamaUsahaAngka" class="block text-sm font-medium text-slate-700 mb-1.5">
+                                Lama Usaha <span class="text-rose-500">*</span>
+                            </label>
+                            <div class="grid grid-cols-12 gap-2.5">
+                                <div class="col-span-6 relative">
+                                    <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+                                        <i class="fa-regular fa-clock"></i>
+                                    </span>
+                                    <input type="number" id="lamaUsahaAngka" min="0" step="1" required placeholder="0"
+                                        class="w-full pl-10 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                                </div>
+                                <div class="col-span-6 relative">
+                                    <select id="lamaUsahaSatuan"
+                                        class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition appearance-none cursor-pointer">
+                                        <option value="Tahun">Tahun</option>
+                                        <option value="Bulan">Bulan</option>
+                                        <option value="Belum Ada Usaha">Belum Ada Usaha</option>
+                                    </select>
+                                    <span class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 pointer-events-none">
+                                        <i class="fa-solid fa-chevron-down text-xs"></i>
+                                    </span>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-1">Isi angka 0 jika belum memiliki usaha.</p>
+                        </div>
+                    </div>
+
+                    <!-- Tombol Submit -->
+                    <div class="pt-3 flex flex-col sm:flex-row gap-3">
+                        <button type="submit" id="btnSubmit"
+                            class="flex-1 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold py-3 px-5 rounded-xl shadow-sm shadow-blue-600/20 transition flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-paper-plane"></i>
+                            <span id="btnSubmitText">Kirim Jawaban Responden</span>
+                        </button>
+                        <button type="button" onclick="resetForm()"
+                            class="px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-xl transition text-sm cursor-pointer flex items-center justify-center gap-1.5" title="Kosongkan Isian">
+                            <i class="fa-solid fa-rotate-left"></i>
+                            <span>Reset</span>
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Kartu Terima Kasih Setelah Responden Mengirim Data -->
+            <section id="thankYouCard" class="hidden bg-white rounded-2xl shadow-sm border border-emerald-200 p-8 text-center">
+                <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4 text-3xl">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <h3 class="text-xl font-bold text-slate-800">Terima Kasih atas Partisipasi Anda!</h3>
+                <p id="thankYouMsg" class="text-sm text-slate-600 mt-2 max-w-md mx-auto leading-relaxed">
+                    Jawaban tersimpan di database setelah pengiriman berhasil.
+                </p>
+                <div class="mt-6 flex justify-center">
+                    <button type="button" onclick="startNewRespondent()"
+                        class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-6 py-3 rounded-xl shadow-sm transition cursor-pointer">
+                        <i class="fa-solid fa-user-plus"></i>
+                        <span>Isi Responden Baru</span>
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <!-- TAMPILAN 2: MODE PETUGAS / REKAP DATA -->
+        <div id="adminView" class="hidden">
+            <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col">
+                <!-- Header Tabel & Pencarian -->
+                <div class="p-5 sm:p-6 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50/50">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Rekap Terpusat</span>
+                            <h2 class="font-semibold text-slate-800 text-base">Rekap Data Responden</h2>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">Kelola, cari, edit, atau unduh jawaban responden dalam format Excel (.xlsx)</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="exportToCSV()"
+                            class="inline-flex items-center gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer">
+                            <i class="fa-solid fa-file-excel text-sm"></i>
+                            <span>Export Excel</span>
+                        </button>
+                        <button type="button" onclick="openDeleteAllModal()" id="btnHapusSemua"
+                            class="inline-flex items-center gap-1.5 text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-3 py-2 rounded-xl transition cursor-pointer">
+                            <i class="fa-solid fa-trash-can"></i>
+                            <span>Hapus Semua</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bar Pencarian & Filter -->
+                <div class="px-5 sm:px-6 py-3.5 bg-white border-b border-slate-100 flex flex-col sm:flex-row gap-3">
+                    <div class="relative flex-1">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </span>
+                        <input type="text" id="searchInput" oninput="renderTable()" placeholder="Cari nama responden, desa, kecamatan, profesi, atau usaha..."
+                            class="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition">
+                    </div>
+                </div>
+
+                <!-- Container Tabel Responsif -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50/90 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                <th class="py-3.5 px-4 text-center w-12">No</th>
+                                <th class="py-3.5 px-4">Responden & Domisili</th>
+                                <th class="py-3.5 px-4">Profesi</th>
+                                <th class="py-3.5 px-4">Usaha & Lama</th>
+                                <th class="py-3.5 px-4 text-center w-24">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody" class="divide-y divide-slate-100 text-sm">
+                            <!-- Baris data akan diisi melalui JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- State Kosong -->
+                <div id="emptyState" class="hidden py-14 px-6 text-center">
+                    <div class="w-16 h-16 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3 text-2xl">
+                        <i class="fa-regular fa-folder-open"></i>
+                    </div>
+                    <h3 class="text-sm font-semibold text-slate-700">Belum Ada Data Responden</h3>
+                    <p class="text-xs text-slate-500 mt-1 max-w-xs mx-auto">Data akan muncul di sini setelah responden mengirimkan formulir.</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Modal Konfirmasi Hapus (Pengganti confirm()) -->
+    <div id="confirmModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100 transform transition-all">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4 text-xl">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h3 id="modalTitle" class="text-base font-bold text-center text-slate-800">Konfirmasi Hapus</h3>
+            <p id="modalDesc" class="text-xs text-center text-slate-500 mt-1.5 leading-relaxed">
+                Apakah Anda yakin ingin menghapus data ini? Tindakan ini tidak dapat dibatalkan.
+            </p>
+            <div class="mt-6 flex gap-3">
+                <button type="button" onclick="closeModal()"
+                    class="flex-1 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition cursor-pointer">
+                    Batal
+                </button>
+                <button type="button" id="modalConfirmBtn"
+                    class="flex-1 py-2.5 px-4 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl shadow-sm transition cursor-pointer">
+                    Ya, Hapus
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200/80 py-4 mt-12">
+        <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-400">
+            Data dikirim ke database terpusat. Rekap hanya tersedia untuk Admin.
+        </div>
+    </footer>
+
+    <script>
+        // Kunci penyimpanan LocalStorage
+        const db = window.supabase?.createClient('https://lnatmbddexxhhnmzdmiv.supabase.co','sb_publishable_9BaGDSI9nGiYLoE9xyrUeg_6khEMMZY',{auth:{persistSession:false}});
+        let adminActive=false;
+        let busy=false;
+        function payload(r){return {nama:r.nama,kabupaten:r.kabupaten,kecamatan:r.kecamatan,desa:r.desa,alamat_lengkap:r.alamatLengkap,profesi:r.profesi,jenis_usaha:r.jenisUsaha,keterangan_spesifik_usaha:r.usahaSpesifik||null,lama_usaha_angka:Number(r.lamaUsahaAngka),lama_usaha_satuan:r.lamaUsahaSatuan};}
+        function fromRow(r){return {...r,alamatLengkap:r.alamat_lengkap,jenisUsaha:r.jenis_usaha,usahaSpesifik:r.keterangan_spesifik_usaha,lamaUsahaAngka:r.lama_usaha_angka,lamaUsahaSatuan:r.lama_usaha_satuan};}
+        async function refreshData(){if(!adminActive)throw Error('Login Admin diperlukan');let rows=[];for(let offset=0;;offset+=500){const {data,error}=await db.from('responden').select('*').order('created_at',{ascending:false}).order('id').range(offset,offset+499);if(error)throw error;rows.push(...data.map(fromRow));if(data.length<500)break;}dataList=rows;renderTable();}
+        function failure(e){console.error(e);showToast('Operasi gagal. Periksa koneksi atau hak akses, lalu coba lagi.','error');}
+        async function loginAdmin(){
+ const dialog=document.getElementById('adminLoginDialog');
+ const form=document.getElementById('adminLoginForm');
+ const result=await new Promise(resolve=>{
+ const cancel=()=>{dialog.close();resolve(null);};
+ dialog.oncancel=e=>{e.preventDefault();cancel();};
+ document.getElementById('adminLoginCancel').onclick=cancel;
+ form.onsubmit=e=>{e.preventDefault();const credentials={email:form.elements.email.value.trim(),password:form.elements.password.value};dialog.close();resolve(credentials);};
+ form.reset();dialog.showModal();
+ });
+ form.reset();if(!result)return false;
+ const {data,error}=await db.auth.signInWithPassword(result);
+ if(error)throw error;
+ if(data.user?.app_metadata?.responden_admin!==true){await db.auth.signOut();throw Error('Bukan Admin');}
+ adminActive=true;return true;
+}
+
+        // State data utama
+        let dataList = [];
+        // Mode tampilan: 'respondent' atau 'admin'
+        let currentViewMode = 'respondent';
+
+        // Inisialisasi saat halaman dimuat
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById("btnHapusSemua").style.display="none";
+            renderTable();
+            setupLamaUsahaListener();
+            document.getElementById('jenisUsaha').addEventListener('change', syncUsahaSpesifik);
+            syncUsahaSpesifik();
+            applyViewMode();
+        });
+
+        // Mengganti tampilan antara Mode Responden dan Mode Petugas / Rekap
+        async function toggleViewMode(){if(busy)return;busy=true;try{if(currentViewMode==='admin'){const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;adminActive=false;dataList=[];resetForm();currentViewMode='respondent';renderTable();applyViewMode();}else{if(!db)throw Error('Database tidak tersedia');if(!adminActive&&!await loginAdmin())return;await refreshData();resetForm();document.getElementById('thankYouCard').classList.add('hidden');document.getElementById('formCard').classList.remove('hidden');currentViewMode='admin';applyViewMode();}}catch(e){failure(e);}finally{busy=false;}}
+        function applyViewMode() {
+            const respondentView = document.getElementById('respondentView');
+            const adminView = document.getElementById('adminView');
+            const modeIcon = document.getElementById('modeIcon');
+            const modeLabel = document.getElementById('modeLabel');
+
+            if (currentViewMode === 'respondent') {
+                respondentView.classList.remove('hidden');
+                adminView.classList.add('hidden');
+                modeIcon.className = 'fa-solid fa-table-list';
+                modeLabel.textContent = 'Login Admin';
+            } else {
+                respondentView.classList.add('hidden');
+                adminView.classList.remove('hidden');
+                modeIcon.className = 'fa-solid fa-file-pen';
+                modeLabel.textContent = 'Keluar Admin';
+                renderTable();
+            }
+        }
+
+        // Memulai isian responden baru dari halaman terima kasih
+        function startNewRespondent() {
+            resetForm();
+            document.getElementById('thankYouCard').classList.add('hidden');
+            document.getElementById('formCard').classList.remove('hidden');
+            document.getElementById('nama').focus();
+        }
+
+        // Sinkronisasi otomatis antara input angka dan pilihan "Belum Ada Usaha"
+        function syncUsahaSpesifik() {
+            const jenis = document.getElementById('jenisUsaha').value;
+            const active = !!jenis && jenis !== 'Tidak Memiliki Usaha';
+            const input = document.getElementById('usahaSpesifik');
+            document.getElementById('usahaSpesifikWrap').classList.toggle('hidden', !active);
+            input.required = active;
+            input.disabled = !active;
+            if (!active) input.value = '';
+        }
+        function setupLamaUsahaListener() {
+            const satuanSelect = document.getElementById('lamaUsahaSatuan');
+            const angkaInput = document.getElementById('lamaUsahaAngka');
+            const jenisUsahaSelect = document.getElementById('jenisUsaha');
+
+            satuanSelect.addEventListener('change', () => {
+                if (satuanSelect.value === 'Belum Ada Usaha') {
+                    angkaInput.value = 0;
+                    angkaInput.disabled = true;
+                    angkaInput.classList.add('opacity-50');
+                } else {
+                    angkaInput.disabled = false;
+                    angkaInput.classList.remove('opacity-50');
+                    if (angkaInput.value === '0') angkaInput.value = '';
+                }
+            });
+
+            jenisUsahaSelect.addEventListener('change', () => {
+                if (jenisUsahaSelect.value === 'Tidak Memiliki Usaha') {
+                    satuanSelect.value = 'Belum Ada Usaha';
+                    angkaInput.value = 0;
+                    angkaInput.disabled = true;
+                    angkaInput.classList.add('opacity-50');
+                } else if (satuanSelect.value === 'Belum Ada Usaha') {
+                    satuanSelect.value = 'Tahun';
+                    angkaInput.disabled = false;
+                    angkaInput.classList.remove('opacity-50');
+                    angkaInput.value = '';
+                }
+            });
+        }
+
+        // Menampilkan atau menyembunyikan input manual ketika memilih "Lainnya"
+        function toggleCustomInput(selectId, wrapperId, inputId) {
+            const selectEl = document.getElementById(selectId);
+            const wrapperEl = document.getElementById(wrapperId);
+            const inputEl = document.getElementById(inputId);
+
+            if (selectEl.value === 'Lainnya') {
+                wrapperEl.classList.remove('hidden');
+                inputEl.required = true;
+                inputEl.focus();
+            } else {
+                wrapperEl.classList.add('hidden');
+                inputEl.required = false;
+                inputEl.value = '';
+            }
+        }
+
+        // Memuat data dari LocalStorage
+        
+        // Memperbarui badge jumlah data
+        function updateCounter() {
+            document.getElementById('countData').textContent = dataList.length;
+            const btnHapusSemua = document.getElementById('btnHapusSemua');
+            if (dataList.length === 0) {
+                btnHapusSemua.classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                btnHapusSemua.classList.remove('opacity-50', 'pointer-events-none');
+            }
+        }
+
+        // Handler Submit Form (Tambah & Update)
+        document.getElementById('dataForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const editIndex = parseInt(document.getElementById('editIndex').value, 10);
+            const nama = document.getElementById('nama').value.trim();
+            const kabupaten = document.getElementById('kabupaten').value.trim();
+            const kecamatan = document.getElementById('kecamatan').value.trim();
+            const desa = document.getElementById('desa').value.trim();
+            const alamatLengkap = document.getElementById('alamatLengkap').value.trim();
+            if (!alamatLengkap) { showToast('Isi alamat lengkap.', 'error'); return; }
+
+            const profesiSelect = document.getElementById('profesi').value;
+            const profesiCustom = document.getElementById('profesiLainnya').value.trim();
+            const profesiFinal = profesiSelect === 'Lainnya' ? profesiCustom : profesiSelect;
+
+            const usahaSelect = document.getElementById('jenisUsaha').value;
+            const usahaCustom = document.getElementById('usahaLainnya').value.trim();
+            const usahaFinal = usahaSelect === 'Lainnya' ? usahaCustom : usahaSelect;
+
+            const lamaUsahaAngka = document.getElementById('lamaUsahaAngka').value || '0';
+            const lamaUsahaSatuan = document.getElementById('lamaUsahaSatuan').value;
+
+            const usahaSpesifik = usahaSelect === 'Tidak Memiliki Usaha' ? '' : document.getElementById('usahaSpesifik').value.trim();
+            if (usahaSelect !== 'Tidak Memiliki Usaha' && !usahaSpesifik) { showToast('Isi keterangan spesifik usaha.', 'error'); return; }
+            const record = {
+                usahaSpesifik,
+                id: editIndex >= 0 ? dataList[editIndex].id : Date.now(),
+                nama,
+                kabupaten,
+                kecamatan,
+                desa,
+                alamatLengkap,
+                profesi: profesiFinal,
+                profesiRaw: profesiSelect,
+                profesiCustom: profesiCustom,
+                jenisUsaha: usahaFinal,
+                jenisUsahaRaw: usahaSelect,
+                usahaCustom: usahaCustom,
+                lamaUsahaAngka,
+                lamaUsahaSatuan
+            };
+
+            if(busy)return;
+            busy=true;document.getElementById('btnSubmit').disabled=true;
+            try{
+                if(!db)throw Error('Database tidak tersedia');
+                if(editIndex>=0){if(!adminActive)throw Error('Login diperlukan');const {error,data}=await db.from('responden').update(payload(record)).eq('id',record.id).select('id').single();if(error)throw error;resetForm();currentViewMode='admin';applyViewMode();await refreshData();showToast('Data berhasil diperbarui!');}
+                else{const {error}=await db.from('responden').insert(payload(record));if(error)throw error;resetForm();document.getElementById('thankYouMsg').textContent='Terima kasih, '+nama+'. Jawaban berhasil dikirim ke database.';document.getElementById('formCard').classList.add('hidden');document.getElementById('thankYouCard').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
+            }catch(e){failure(e);}finally{busy=false;document.getElementById('btnSubmit').disabled=false;}
+        });
+                // Format tampilan Lama Usaha
+        function formatLamaUsaha(item) {
+            if (item.lamaUsahaSatuan === 'Belum Ada Usaha' || item.jenisUsaha === 'Tidak Memiliki Usaha') {
+                return 'Belum ada usaha';
+            }
+            return `${item.lamaUsahaAngka} ${item.lamaUsahaSatuan}`;
+        }
+
+        // Render Tabel Data
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            const emptyState = document.getElementById('emptyState');
+            const keyword = document.getElementById('searchInput').value.toLowerCase().trim();
+
+            updateCounter();
+
+            const filtered = dataList.filter(item => {
+                const fullText = `${item.nama} ${item.kabupaten} ${item.kecamatan} ${item.desa} ${item.alamatLengkap || ""} ${item.profesi} ${item.jenisUsaha} ${item.usahaSpesifik || ""}`.toLowerCase();
+                return fullText.includes(keyword);
+            });
+
+            tbody.innerHTML = '';
+
+            if (filtered.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            filtered.forEach((item, idx) => {
+                // Cari index asli pada dataList untuk edit/hapus
+                const originalIndex = dataList.findIndex(d => d.id === item.id);
+                const lamaText = formatLamaUsaha(item);
+                const hasUsaha = item.jenisUsaha !== 'Tidak Memiliki Usaha' && item.lamaUsahaSatuan !== 'Belum Ada Usaha';
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-blue-50/40 transition group';
+                tr.innerHTML = `
+                    <td class="py-3.5 px-4 text-center text-xs font-medium text-slate-400 align-top">
+                        ${idx + 1}
+                    </td>
+                    <td class="py-3.5 px-4 align-top">
+                        <div class="font-semibold text-slate-800 text-sm">${escapeHTML(item.nama)}</div>
+                        <div class="text-xs text-slate-500 mt-1 flex items-start gap-1">
+                            <i class="fa-solid fa-location-dot text-slate-400 mt-0.5 text-[10px]"></i>
+                            <span>${item.alamatLengkap ? escapeHTML(item.alamatLengkap) + ", " : ""}Ds. ${escapeHTML(item.desa)}, Kec. ${escapeHTML(item.kecamatan)}, ${escapeHTML(item.kabupaten)}</span>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-4 align-top">
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
+                            ${escapeHTML(item.profesi)}
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4 align-top">
+                        <div class="text-xs font-medium text-slate-700">${escapeHTML(item.jenisUsaha)}</div>
+                        <div class="text-xs text-slate-500 mt-1">${escapeHTML(item.usahaSpesifik || "")}</div>
+                        <div class="mt-1">
+                            <span class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md ${hasUsaha ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-slate-100 text-slate-500'}">
+                                <i class="fa-regular fa-clock text-[10px]"></i>
+                                ${escapeHTML(lamaText)}
+                            </span>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-4 text-center align-top">
+                        <div class="flex items-center justify-center gap-1.5">
+                            <button type="button" onclick="editData(${originalIndex})" title="Edit Data"
+                                class="w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center transition cursor-pointer">
+                                <i class="fa-solid fa-pen text-xs"></i>
+                            </button>
+                            <button type="button" onclick="confirmDeleteSingle(${originalIndex})" title="Hapus Data"
+                                class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center transition cursor-pointer">
+                                <i class="fa-solid fa-trash text-xs"></i>
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Mengisi Form untuk Mode Edit
+        function editData(index) {
+            const item = dataList[index];
+            if (!item) return;
+
+            // Pastikan kartu form terlihat dan kembali ke mode responden untuk mengedit
+            document.getElementById('thankYouCard').classList.add('hidden');
+            document.getElementById('formCard').classList.remove('hidden');
+            currentViewMode = 'respondent';
+            applyViewMode();
+
+            document.getElementById('editIndex').value = index;
+            document.getElementById('nama').value = item.nama;
+            document.getElementById('kabupaten').value = item.kabupaten;
+            document.getElementById('kecamatan').value = item.kecamatan;
+            document.getElementById('desa').value = item.desa;
+            document.getElementById('alamatLengkap').value = item.alamatLengkap || '';
+
+            // Set dropdown Profesi
+            const profesiSelect = document.getElementById('profesi');
+            profesiSelect.value = Array.from(profesiSelect.options).some(o=>o.value===item.profesi)?item.profesi:'Lainnya';
+            toggleCustomInput('profesi', 'profesiLainnyaWrap', 'profesiLainnya');
+            if (profesiSelect.value === 'Lainnya') {
+                document.getElementById('profesiLainnya').value = item.profesiCustom || item.profesi;
+            }
+
+            // Set dropdown Jenis Usaha
+            const usahaSelect = document.getElementById('jenisUsaha');
+            usahaSelect.value = Array.from(usahaSelect.options).some(o=>o.value===item.jenisUsaha)?item.jenisUsaha:'Lainnya';
+            toggleCustomInput('jenisUsaha', 'usahaLainnyaWrap', 'usahaLainnya');
+            if (usahaSelect.value === 'Lainnya') {
+                document.getElementById('usahaLainnya').value = item.usahaCustom || item.jenisUsaha;
+            }
+
+            syncUsahaSpesifik();
+            document.getElementById('usahaSpesifik').value = item.jenisUsaha === 'Tidak Memiliki Usaha' ? '' : (item.usahaSpesifik || '');
+            // Set Lama Usaha
+            const angkaInput = document.getElementById('lamaUsahaAngka');
+            const satuanSelect = document.getElementById('lamaUsahaSatuan');
+            satuanSelect.value = item.lamaUsahaSatuan;
+            angkaInput.value = item.lamaUsahaAngka;
+
+            if (item.lamaUsahaSatuan === 'Belum Ada Usaha') {
+                angkaInput.disabled = true;
+                angkaInput.classList.add('opacity-50');
+            } else {
+                angkaInput.disabled = false;
+                angkaInput.classList.remove('opacity-50');
+            }
+
+            // Ubah tampilan header form
+            document.getElementById('formTitle').textContent = 'Edit Data Responden';
+            document.getElementById('btnSubmitText').textContent = 'Simpan Perubahan';
+            document.getElementById('btnSubmit').classList.replace('bg-blue-600', 'bg-amber-600');
+            document.getElementById('btnSubmit').classList.replace('hover:bg-blue-700', 'hover:bg-amber-700');
+            document.getElementById('btnBatalEdit').classList.remove('hidden');
+
+            // Scroll ke atas form pada layar kecil
+            document.getElementById('dataForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        // Reset Form kembali ke Mode Input Baru
+        function resetForm() {
+            document.getElementById('dataForm').reset();
+            syncUsahaSpesifik();
+            document.getElementById('editIndex').value = '-1';
+
+            document.getElementById('profesiLainnyaWrap').classList.add('hidden');
+            document.getElementById('profesiLainnya').required = false;
+
+            document.getElementById('usahaLainnyaWrap').classList.add('hidden');
+            document.getElementById('usahaLainnya').required = false;
+
+            const angkaInput = document.getElementById('lamaUsahaAngka');
+            angkaInput.disabled = false;
+            angkaInput.classList.remove('opacity-50');
+
+            document.getElementById('formTitle').textContent = 'Lembar Isian Responden';
+            document.getElementById('btnSubmitText').textContent = 'Kirim Jawaban Responden';
+            document.getElementById('btnSubmit').classList.replace('bg-amber-600', 'bg-blue-600');
+            document.getElementById('btnSubmit').classList.replace('hover:bg-amber-700', 'hover:bg-blue-700');
+            document.getElementById('btnBatalEdit').classList.add('hidden');
+        }
+
+        // Konfirmasi Hapus Satu Baris
+        function confirmDeleteSingle(index) {
+            const item = dataList[index];
+            if (!item) return;
+
+            document.getElementById('modalTitle').textContent = 'Hapus Data';
+            document.getElementById('modalDesc').textContent = `Apakah Anda yakin ingin menghapus data atas nama "${item.nama}"?`;
+            
+            const confirmBtn = document.getElementById('modalConfirmBtn');
+            confirmBtn.onclick=async()=>{if(busy||!adminActive)return;busy=true;try{const {error}=await db.from('responden').delete().eq('id',item.id).select('id').single();if(error)throw error;closeModal();await refreshData();showToast('Data berhasil dihapus.','info');}catch(e){failure(e);}finally{busy=false;}};
+                    openModal();
+        }
+
+        // Konfirmasi Hapus Semua Data
+        function openDeleteAllModal(){showToast('Hapus massal dinonaktifkan untuk keamanan.','info');}
+        function openModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // Export ke File CSV (Bisa dibuka di Microsoft Excel)
+        async function exportToCSV() {
+            if(!adminActive||busy)return;busy=true;try{await refreshData();}catch(e){failure(e);return;}finally{busy=false;}
+            if (!dataList.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
+            if (!window.ExcelJS) { showToast('Pustaka Excel belum tersedia. Periksa koneksi internet.', 'error'); return; }
+            try {
+                const wb = new ExcelJS.Workbook();
+                const ws = wb.addWorksheet('Rekap Responden', {views:[{state:'frozen', ySplit:1}]});
+                const headers = ['No','Nama Lengkap','Kabupaten/Kota','Kecamatan','Desa/Kelurahan','Alamat Lengkap (Jl./Kp./RT/RW)','Profesi','Jenis Usaha','Keterangan Spesifik Usaha','Lama Usaha'];
+                ws.addRow(headers);
+                [7,28,23,23,23,48,30,35,48,20].forEach((w,i)=>ws.getColumn(i+1).width=w);
+                dataList.forEach((item,i)=>ws.addRow([i+1,...[item.nama,item.kabupaten,item.kecamatan,item.desa,item.alamatLengkap,item.profesi,item.jenisUsaha,item.usahaSpesifik,formatLamaUsaha(item)].map(v=>String(v??''))]));
+                ws.autoFilter={from:'A1',to:'J'+ws.rowCount};
+                ws.eachRow((row,n)=>{row.eachCell({includeEmpty:true},cell=>{cell.alignment={vertical:'middle',wrapText:true};cell.border={bottom:{style:'thin',color:{argb:'FFDCE4EA'}}};if(n===1){cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF166534'}};}else if(n%2===0){cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF0F7F2'}};}});if(n===1)row.height=32;});
+                const buffer=await wb.xlsx.writeBuffer();
+                const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+                const link=document.createElement('a');link.href=url;link.download='Rekap_Data_Responden_'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+                showToast('File Excel berhasil diunduh!', 'success');
+            } catch(e) { console.error(e); showToast('Gagal membuat file Excel.', 'error'); }
+        }
+
+        // Sistem Notifikasi Toast
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+
+            toast.className = `${styles[type]} px-4 py-3 rounded-xl shadow-lg flex items-center gap-3 text-xs font-medium pointer-events-auto transform transition-all duration-300 translate-y-2 opacity-0`;
+            toast.innerHTML = `
+                <i class="fa-solid ${icons[type]} text-base"></i>
+                <span>${escapeHTML(message)}</span>
+            `;
+
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Sanitasi HTML untuk mencegah XSS
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+<dialog id="adminLoginDialog" class="rounded-2xl p-6 w-[90%] max-w-sm shadow-xl backdrop:bg-slate-900/50">
+<form id="adminLoginForm" class="space-y-4">
+<h2 class="text-xl font-bold text-slate-800">Login Admin</h2>
+<p class="text-sm text-slate-500">Akses khusus petugas pendataan.</p>
+<label class="block text-sm">Email<input name="email" type="email" autocomplete="username" required class="block w-full border rounded-lg p-3 mt-1"></label>
+<label class="block text-sm">Password<input name="password" type="password" autocomplete="current-password" required class="block w-full border rounded-lg p-3 mt-1"></label>
+<div class="flex gap-2"><button type="button" id="adminLoginCancel" class="flex-1 border rounded-lg p-3">Batal</button><button type="submit" class="flex-1 bg-blue-600 text-white rounded-lg p-3">Masuk</button></div>
+</form></dialog></body>
+</html>
