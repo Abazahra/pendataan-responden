@@ -21,6 +21,7 @@
             }
         }
     </script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
 
@@ -140,6 +141,11 @@
                                 <input type="text" id="desa" required placeholder="Contoh: Sukagalih"
                                     class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
                             </div>
+                        </div>
+                        <div>
+                            <label for="alamatLengkap" class="block text-sm font-medium text-slate-700 mb-1">Alamat Lengkap (Jl. / Kp. / RT/RW) <span class="text-rose-500">*</span></label>
+                            <input type="text" id="alamatLengkap" required maxlength="300" placeholder="Contoh: Kp. Sukamaju, RT 002/RW 005" class="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition">
+                            <p class="text-xs text-slate-500 mt-1">Isi nama jalan atau kampung beserta RT/RW.</p>
                         </div>
                     </div>
 
@@ -295,13 +301,13 @@
                             <span class="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Rekap Lokal (belum aman untuk data publik)</span>
                             <h2 class="font-semibold text-slate-800 text-base">Rekap Data Responden</h2>
                         </div>
-                        <p class="text-xs text-slate-500 mt-1">Kelola, cari, edit, atau unduh jawaban responden dalam format CSV/Excel</p>
+                        <p class="text-xs text-slate-500 mt-1">Kelola, cari, edit, atau unduh jawaban responden dalam format Excel (.xlsx)</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <button type="button" onclick="exportToCSV()"
                             class="inline-flex items-center gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer">
-                            <i class="fa-solid fa-file-csv text-sm"></i>
-                            <span>Export CSV</span>
+                            <i class="fa-solid fa-file-excel text-sm"></i>
+                            <span>Export Excel</span>
                         </button>
                         <button type="button" onclick="openDeleteAllModal()" id="btnHapusSemua"
                             class="inline-flex items-center gap-1.5 text-xs font-medium bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-3 py-2 rounded-xl transition cursor-pointer">
@@ -541,6 +547,8 @@
             const kabupaten = document.getElementById('kabupaten').value.trim();
             const kecamatan = document.getElementById('kecamatan').value.trim();
             const desa = document.getElementById('desa').value.trim();
+            const alamatLengkap = document.getElementById('alamatLengkap').value.trim();
+            if (!alamatLengkap) { showToast('Isi alamat lengkap.', 'error'); return; }
 
             const profesiSelect = document.getElementById('profesi').value;
             const profesiCustom = document.getElementById('profesiLainnya').value.trim();
@@ -562,6 +570,7 @@
                 kabupaten,
                 kecamatan,
                 desa,
+                alamatLengkap,
                 profesi: profesiFinal,
                 profesiRaw: profesiSelect,
                 profesiCustom: profesiCustom,
@@ -609,7 +618,7 @@
             updateCounter();
 
             const filtered = dataList.filter(item => {
-                const fullText = `${item.nama} ${item.kabupaten} ${item.kecamatan} ${item.desa} ${item.profesi} ${item.jenisUsaha} ${item.usahaSpesifik || ""}`.toLowerCase();
+                const fullText = `${item.nama} ${item.kabupaten} ${item.kecamatan} ${item.desa} ${item.alamatLengkap || ""} ${item.profesi} ${item.jenisUsaha} ${item.usahaSpesifik || ""}`.toLowerCase();
                 return fullText.includes(keyword);
             });
 
@@ -638,7 +647,7 @@
                         <div class="font-semibold text-slate-800 text-sm">${escapeHTML(item.nama)}</div>
                         <div class="text-xs text-slate-500 mt-1 flex items-start gap-1">
                             <i class="fa-solid fa-location-dot text-slate-400 mt-0.5 text-[10px]"></i>
-                            <span>Ds. ${escapeHTML(item.desa)}, Kec. ${escapeHTML(item.kecamatan)}, ${escapeHTML(item.kabupaten)}</span>
+                            <span>${item.alamatLengkap ? escapeHTML(item.alamatLengkap) + ", " : ""}Ds. ${escapeHTML(item.desa)}, Kec. ${escapeHTML(item.kecamatan)}, ${escapeHTML(item.kabupaten)}</span>
                         </div>
                     </td>
                     <td class="py-3.5 px-4 align-top">
@@ -689,6 +698,7 @@
             document.getElementById('kabupaten').value = item.kabupaten;
             document.getElementById('kecamatan').value = item.kecamatan;
             document.getElementById('desa').value = item.desa;
+            document.getElementById('alamatLengkap').value = item.alamatLengkap || '';
 
             // Set dropdown Profesi
             const profesiSelect = document.getElementById('profesi');
@@ -812,39 +822,23 @@
         }
 
         // Export ke File CSV (Bisa dibuka di Microsoft Excel)
-        function exportToCSV() {
-            if (dataList.length === 0) {
-                showToast('Tidak ada data untuk diunduh.', 'error');
-                return;
-            }
-
-            const headers = ['No', 'Nama Lengkap', 'Kabupaten/Kota', 'Kecamatan', 'Desa/Kelurahan', 'Profesi', 'Jenis Usaha', 'Keterangan Spesifik Usaha', 'Lama Usaha'];
-            const rows = dataList.map((item, index) => [
-                index + 1,
-                `"${item.nama.replace(/"/g, '""')}"`,
-                `"${item.kabupaten.replace(/"/g, '""')}"`,
-                `"${item.kecamatan.replace(/"/g, '""')}"`,
-                `"${item.desa.replace(/"/g, '""')}"`,
-                `"${item.profesi.replace(/"/g, '""')}"`,
-                `"${item.jenisUsaha.replace(/"/g, '""')}"`,
-                `"${(item.usahaSpesifik || "").replace(/"/g, '""')}"`,
-                `"${formatLamaUsaha(item).replace(/"/g, '""')}"`
-            ]);
-
-            const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-
-            const link = document.createElement('a');
-            const today = new Date().toISOString().slice(0, 10);
-            link.setAttribute('href', url);
-            link.setAttribute('download', `Data_Profil_Usaha_${today}.csv`);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-
-            showToast('File CSV berhasil diunduh!', 'success');
+        async function exportToCSV() {
+            if (!dataList.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
+            if (!window.ExcelJS) { showToast('Pustaka Excel belum tersedia. Periksa koneksi internet.', 'error'); return; }
+            try {
+                const wb = new ExcelJS.Workbook();
+                const ws = wb.addWorksheet('Rekap Responden', {views:[{state:'frozen', ySplit:1}]});
+                const headers = ['No','Nama Lengkap','Kabupaten/Kota','Kecamatan','Desa/Kelurahan','Alamat Lengkap (Jl./Kp./RT/RW)','Profesi','Jenis Usaha','Keterangan Spesifik Usaha','Lama Usaha'];
+                ws.addRow(headers);
+                [7,28,23,23,23,48,30,35,48,20].forEach((w,i)=>ws.getColumn(i+1).width=w);
+                dataList.forEach((item,i)=>ws.addRow([i+1,...[item.nama,item.kabupaten,item.kecamatan,item.desa,item.alamatLengkap,item.profesi,item.jenisUsaha,item.usahaSpesifik,formatLamaUsaha(item)].map(v=>String(v??''))]));
+                ws.autoFilter={from:'A1',to:'J'+ws.rowCount};
+                ws.eachRow((row,n)=>{row.eachCell({includeEmpty:true},cell=>{cell.alignment={vertical:'middle',wrapText:true};cell.border={bottom:{style:'thin',color:{argb:'FFDCE4EA'}}};if(n===1){cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF166534'}};}else if(n%2===0){cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF0F7F2'}};}});if(n===1)row.height=32;});
+                const buffer=await wb.xlsx.writeBuffer();
+                const url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+                const link=document.createElement('a');link.href=url;link.download='Rekap_Data_Responden_'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+                showToast('File Excel berhasil diunduh!', 'success');
+            } catch(e) { console.error(e); showToast('Gagal membuat file Excel.', 'error'); }
         }
 
         // Sistem Notifikasi Toast
